@@ -3,6 +3,7 @@
 # Changes applied:
 # 1) Removed "Key Change" section from Details
 # 2) Fixed Plotly color hex to 6-digit (#4CAF50)
+# 3) UI hardening: removed any explicit rule/threshold exposure in UI text (priority reason is now generic)
 
 import os
 import sqlite3
@@ -37,6 +38,9 @@ EXPOSURE_MAP = {
     ">25L": 0.40,
     "Unknown": 0.10,
 }
+
+# UI-safe messaging (do not expose gate logic / thresholds)
+PRIORITY_REASON_PUBLIC = "System-derived priority based on multiple signals"
 
 # =============================================================================
 # UI STYLING
@@ -326,6 +330,7 @@ def derive_priority(df: pd.DataFrame) -> pd.DataFrame:
     if "priority_level" not in out.columns:
 
         def _priority(row):
+            # Internal classification remains as-is. We will not expose thresholds in UI text.
             det = float(row.get("deterioration_days", 0) or 0)
             util = float(row.get("util_last", 0) or 0)
             signals = int(row.get("gate2_trigger_count", 0) or 0)
@@ -337,22 +342,9 @@ def derive_priority(df: pd.DataFrame) -> pd.DataFrame:
 
         out["priority_level"] = out.apply(_priority, axis=1)
 
-    if "priority_reason" not in out.columns:
-
-        def _reason(row):
-            det = float(row.get("deterioration_days", 0) or 0)
-            util = float(row.get("util_last", 0) or 0)
-            signals = int(row.get("gate2_trigger_count", 0) or 0)
-            if det > 5 or util > 85:
-                return "Rule: det>5 OR util>85"
-            if signals >= 3 or det > 3:
-                return "Rule: signals>=3 OR det>3"
-            return "Rule: monitoring"
-
-        out["priority_reason"] = out.apply(_reason, axis=1)
-
+    # Hardening: NEVER store explicit rules in the dataframe used by UI
+    out["priority_reason"] = PRIORITY_REASON_PUBLIC
     out["priority_level"] = out["priority_level"].fillna("Unknown").astype(str)
-    out["priority_reason"] = out["priority_reason"].fillna("System derived").astype(str)
     return out
 
 
@@ -697,7 +689,7 @@ Use **Details** to interpret risk and **Log Action** to record outcome.
                 )
 
                 st.caption(f"**Recommendation:** {rec}")
-                st.caption(f"Priority rule: {row.get('priority_reason','System derived')}")
+                st.caption(f"Priority basis: {PRIORITY_REASON_PUBLIC}")
 
                 b1, b2 = st.columns(2)
                 with b1:
@@ -740,9 +732,7 @@ Use **Details** to interpret risk and **Log Action** to record outcome.
                                 st.info("**3 BUS DAYS**")
 
                             st.caption(f"Priority: {row['priority_level']}")
-                            st.caption(f"Rule: {row.get('priority_reason','System derived')}")
-
-                        # Removed: "Key Change" block (duplicative in this design)
+                            st.caption(f"Priority basis: {PRIORITY_REASON_PUBLIC}")
 
                         col_confirm, col_escalate = st.columns(2)
                         with col_confirm:
